@@ -75,6 +75,8 @@ import com.iris.gallery.data.MediaImage
 import com.iris.gallery.data.isRaw
 import com.iris.gallery.data.isSvg
 import com.iris.gallery.ui.ThumbnailCache
+import com.iris.gallery.decoder.AnimationGate
+import com.iris.gallery.decoder.AnimationGateKey
 import com.iris.gallery.decoder.MotionPhotoExtractor
 import com.iris.gallery.decoder.MotionVideo
 import com.iris.gallery.R
@@ -190,6 +192,10 @@ internal fun ZoomablePhoto(
         } else image.uri
     }
 
+    // Neighbouring pager pages are composed too; the gate keeps their animations paused.
+    val animationGate = remember(image.id) { AnimationGate(active) }
+    LaunchedEffect(animationGate, active) { animationGate.setOpen(active) }
+
     val imageRequest: ImageRequest = remember(image.id, displayUri) {
         val reqBuilder = ImageRequest.Builder(context).data(displayUri)
         if (image.isSvg) {
@@ -202,6 +208,7 @@ internal fun ZoomablePhoto(
             reqBuilder.size(viewerImageSize(context, image))
                 .precision(Precision.INEXACT)
         }
+        reqBuilder.extras[AnimationGateKey] = animationGate
         reqBuilder.build()
     }
     val painter = rememberAsyncImagePainter(model = imageRequest)

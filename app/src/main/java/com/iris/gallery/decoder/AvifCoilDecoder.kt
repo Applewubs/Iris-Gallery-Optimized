@@ -262,7 +262,9 @@ private class AnimatedAvifDrawable(
                 }
             } finally {
                 decoder.release()
-                running = false
+                // A job cancelled by stop() must not clear the flag of a newer job started right
+                // after it (the animation gate pauses and resumes pages often).
+                if (playbackJob === coroutineContext[Job]) running = false
             }
         }
     }
