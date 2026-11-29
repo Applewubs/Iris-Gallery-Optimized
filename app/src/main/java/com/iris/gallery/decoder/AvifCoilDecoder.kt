@@ -9,7 +9,11 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.util.Log
+import java.util.concurrent.Executors
+import kotlinx.coroutines.asCoroutineDispatcher
 import coil3.ImageLoader
 import coil3.asImage
 import coil3.decode.DecodeResult
@@ -155,6 +159,21 @@ class AvifCoilDecoder(
     }
 }
 
+// libavif decodes on a single thread unless told otherwise, which is too slow for large animations.
+private val PLAYBACK_DECODE_THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+
+// Playback decoding is latency sensitive, so it runs on threads with a more favourable priority.
+// The decoder's own worker threads inherit the priority of the thread that creates them.
+private val PLAYBACK_DISPATCHER = Executors.newCachedThreadPool { runnable ->
+    Thread {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+        runnable.run()
+    }.apply {
+        name = "iris-avif-playback"
+        isDaemon = true
+    }
+}.asCoroutineDispatcher()
+
 private class AnimatedAvifDrawable(
     private val encodedBuffer: ByteBuffer,
     private val frameWidth: Int,
@@ -174,7 +193,7 @@ private class AnimatedAvifDrawable(
     @Volatile
     private var running: Boolean = false
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + PLAYBACK_DISPATCHER)
 
     override fun draw(canvas: Canvas) {
         synchronized(frameLock) {
@@ -209,7 +228,7 @@ private class AnimatedAvifDrawable(
         playbackJob?.cancel()
         playbackJob = scope.launch {
             val bufferCopy = encodedBuffer.duplicate().apply { rewind() }
-            val decoder = runCatching { AvifDecoder.create(bufferCopy) }.getOrNull()
+            val decoder = runCatching { AvifDecoder.create(bufferCopy, PLAYBACK_DECODE_THREADS) }.getOrNull()
             if (decoder == null) {
                 running = false
                 return@launch
@@ -243,6 +262,9 @@ private class AnimatedAvifDrawable(
                     if (status != 0) break
 
                     val elapsed = SystemClock.uptimeMillis() - decodeStart
+                    if (elapsed > delayMs) {
+                        Log.w("IrisAvif", "late frame next=$nextIndex/$frameCount decode=${elapsed}ms budget=${delayMs}ms size=${frameWidth}x$frameHeight")
+                    }
                     val remaining = delayMs - elapsed
                     if (remaining > 0L) {
                         delay(remaining)
