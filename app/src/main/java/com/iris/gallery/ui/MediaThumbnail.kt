@@ -46,7 +46,19 @@ import com.iris.gallery.data.isRaw
 import com.iris.gallery.data.isSvg
 import com.iris.gallery.data.livpJpegCacheFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+
+// Dozens of decodes at once only make each one slower, so thumbnails share a few slots. Requests whose
+// cell scrolls away before getting a slot are cancelled without ever starting.
+@OptIn(ExperimentalCoroutinesApi::class)
+private val thumbnailDispatcher = Dispatchers.IO.limitedParallelism(4)
+
+// HDR and depth detection are small header reads and must not delay the thumbnails themselves.
+@OptIn(ExperimentalCoroutinesApi::class)
+private val detectDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+private val thumbInFlight = java.util.concurrent.atomic.AtomicInteger()
 
 object ThumbnailCache {
     private val maxKilobytes = (Runtime.getRuntime().maxMemory() / 1024 / 4).toInt() // 25% heap
@@ -374,7 +386,17 @@ fun MediaThumbnail(
 
     if (bitmap == null) {
         LaunchedEffect(cacheKey, image.uri, image.sizeBytes, image.dateModified) {
-            val loaded = withContext(Dispatchers.IO) { loadThumbnail(context, image, targetSizePx) }
+            val loaded = withContext(thumbnailDispatcher) {
+                val inFlight = thumbInFlight.incrementAndGet()
+                val perfStart = android.os.SystemClock.elapsedRealtime()
+                try {
+                    loadThumbnail(context, image, targetSizePx)
+                } finally {
+                    thumbInFlight.decrementAndGet()
+                    val perfMs = android.os.SystemClock.elapsedRealtime() - perfStart
+                    if (perfMs > 40) android.util.Log.d("IrisPerf", "thumb ${perfMs}ms inFlight=$inFlight mime=${image.mimeType} target=$targetSizePx")
+                }
+            }
             if (loaded != null) {
                 bitmap = loaded
             } else {
@@ -418,7 +440,7 @@ fun MediaThumbnail(
             if (isHdr != knownHdr) isHdr = knownHdr
         } else {
             LaunchedEffect(image.id) {
-                val detected = withContext(Dispatchers.IO) { checkIsUltraHdrFast(context, image) }
+                val detected = withContext(detectDispatcher) { checkIsUltraHdrFast(context, image) }
                 ThumbnailCache.setHdr(image.id, detected)
                 isHdr = detected
             }
@@ -431,7 +453,7 @@ fun MediaThumbnail(
             if (isDepth != knownDepth) isDepth = knownDepth
         } else {
             LaunchedEffect(image.id) {
-                val detected = withContext(Dispatchers.IO) { checkIsDepthPhotoFast(context, image) }
+                val detected = withContext(detectDispatcher) { checkIsDepthPhotoFast(context, image) }
                 ThumbnailCache.setDepth(image.id, detected)
                 isDepth = detected
             }

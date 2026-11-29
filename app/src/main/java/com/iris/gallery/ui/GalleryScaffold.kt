@@ -233,15 +233,41 @@ import com.iris.gallery.ui.AlbumPickerSheet
 import com.iris.gallery.R
 import java.io.File
 
+private class SearchEntry(
+    val name: String,
+    val title: String,
+    val bucket: String,
+    val path: String,
+    val blob: String,
+)
+
+// One lowercase text per item (name, title, folder and path), so a search is a single fast substring
+// test instead of four case-insensitive scans. Entries are rebuilt if any of the fields change.
+private val searchEntries = java.util.concurrent.ConcurrentHashMap<Long, SearchEntry>()
+
+private fun searchBlob(item: MediaImage): String {
+    val entry = searchEntries[item.id]
+    if (entry != null && entry.name == item.name && entry.title == item.title &&
+        entry.bucket == item.bucketName && entry.path == item.path
+    ) return entry.blob
+    val blob = buildString {
+        append(item.name); append('\u0000')
+        append(item.title); append('\u0000')
+        append(item.bucketName); append('\u0000')
+        append(item.path)
+    }.lowercase(java.util.Locale.ROOT)
+    if (searchEntries.size > 60_000) searchEntries.clear()
+    searchEntries[item.id] = SearchEntry(item.name, item.title, item.bucketName, item.path, blob)
+    return blob
+}
+
 internal fun filterMediaList(list: List<MediaImage>, query: String): List<MediaImage> {
     if (query.isBlank()) return list
     val q = query.trim()
     val qLower = q.lowercase()
+    val qFold = q.lowercase(java.util.Locale.ROOT)
     fun matchesSingle(item: MediaImage): Boolean {
-        return item.name.contains(q, ignoreCase = true) ||
-            item.title.contains(q, ignoreCase = true) ||
-            item.bucketName.contains(q, ignoreCase = true) ||
-            item.path.contains(q, ignoreCase = true) ||
+        return searchBlob(item).contains(qFold) ||
             ((qLower == "video" || qLower == "videos" || qLower == ".mp4" || qLower == ".mkv" || qLower == ".mov" || qLower == ".webm" || qLower == ".3gp") && item.isVideo) ||
             ((qLower == "photo" || qLower == "photos" || qLower == "image" || qLower == "images" || qLower == ".jpg" || qLower == ".jpeg" || qLower == ".png" || qLower == ".webp" || qLower == ".heic") && !item.isVideo) ||
             ((qLower == "gif" || qLower == "gifs" || qLower == ".gif") && item.isGif) ||
@@ -785,14 +811,9 @@ internal fun GalleryScaffold(
 
     val displayedFavoritePhotos = remember(favoriteImages, fileSearchQuery) { filterMediaList(favoriteImages, fileSearchQuery) }
     val displayedMedia = remember(images, fileSearchQuery) { filterMediaList(images, fileSearchQuery) }
-    val displayedPhotos = remember(images, fileSearchQuery) {
-        val allPhotos = images.filterNot { it.isVideo }
-        filterMediaList(allPhotos, fileSearchQuery)
-    }
-    val displayedVideos = remember(images, fileSearchQuery) {
-        val allVideos = images.filter { it.isVideo }
-        filterMediaList(allVideos, fileSearchQuery)
-    }
+    // Photos and videos are slices of the already filtered list; searching them again doubled the work.
+    val displayedPhotos = remember(displayedMedia) { displayedMedia.filterNot { it.isVideo } }
+    val displayedVideos = remember(displayedMedia) { displayedMedia.filter { it.isVideo } }
     val displayedItems = remember(mediaFilter, displayedMedia, displayedPhotos, displayedVideos) {
         when (mediaFilter) {
             0 -> displayedMedia
