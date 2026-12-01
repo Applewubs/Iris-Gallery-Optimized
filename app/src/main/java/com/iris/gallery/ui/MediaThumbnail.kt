@@ -80,6 +80,7 @@ object ThumbnailCache {
 
     fun remove(id: Long) {
         cache.remove(id)
+        ThumbnailDiskCache.remove(id)
         for (bucket in bucketSizes) {
             val key = (id shl 16) xor (bucket.toLong() and 0xFFFFL)
             cache.remove(key)
@@ -131,6 +132,16 @@ fun getThumbnailTargetSizePx(cellSizeDp: Float, density: Float = 2.5f): Int {
 private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int = 320): Bitmap? {
     val cacheKey = (image.id shl 16) xor (targetSizePx.toLong() and 0xFFFFL)
     ThumbnailCache.get(cacheKey)?.let { return it }
+
+    // Regular gallery items are also kept on disk, so a thumbnail is decoded from the original only once.
+    val diskEligible = ThumbnailDiskCache.isEligible(context, image)
+    if (diskEligible) {
+        ThumbnailDiskCache.read(context, image, targetSizePx)?.let { fromDisk ->
+            fromDisk.prepareToDraw()
+            ThumbnailCache.put(cacheKey, fromDisk)
+            return fromDisk
+        }
+    }
 
     // For .livp (Apple Live Photo zip) files, make sure the inner JPEG has been
     // extracted to a temp cache file before attempting thumbnail creation.
@@ -310,6 +321,7 @@ private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int
     }
     finalBitmap?.prepareToDraw()
     finalBitmap?.let { ThumbnailCache.put(cacheKey, it) }
+    if (diskEligible && finalBitmap != null) ThumbnailDiskCache.write(context, image, targetSizePx, finalBitmap)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !image.isVideo && !image.isRaw && !image.isGif) {
         if (finalBitmap != null && finalBitmap.hasGainmap()) {
             ThumbnailCache.setHdr(image.id, true)
