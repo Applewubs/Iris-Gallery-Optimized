@@ -11,7 +11,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
-import android.util.Log
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import coil3.ImageLoader
@@ -262,9 +261,6 @@ private class AnimatedAvifDrawable(
                     if (status != 0) break
 
                     val elapsed = SystemClock.uptimeMillis() - decodeStart
-                    if (elapsed > delayMs) {
-                        Log.w("IrisAvif", "late frame next=$nextIndex/$frameCount decode=${elapsed}ms budget=${delayMs}ms size=${frameWidth}x$frameHeight")
-                    }
                     val remaining = delayMs - elapsed
                     if (remaining > 0L) {
                         delay(remaining)

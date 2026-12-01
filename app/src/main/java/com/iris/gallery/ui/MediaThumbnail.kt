@@ -58,8 +58,6 @@ private val thumbnailDispatcher = Dispatchers.IO.limitedParallelism(4)
 @OptIn(ExperimentalCoroutinesApi::class)
 private val detectDispatcher = Dispatchers.IO.limitedParallelism(2)
 
-private val thumbInFlight = java.util.concurrent.atomic.AtomicInteger()
-
 object ThumbnailCache {
     private val maxKilobytes = (Runtime.getRuntime().maxMemory() / 1024 / 4).toInt() // 25% heap
     private val cache = object : LruCache<Long, Bitmap>(maxKilobytes) {
@@ -82,6 +80,7 @@ object ThumbnailCache {
 
     fun remove(id: Long) {
         cache.remove(id)
+        ThumbnailDiskCache.remove(id)
         for (bucket in bucketSizes) {
             val key = (id shl 16) xor (bucket.toLong() and 0xFFFFL)
             cache.remove(key)
@@ -133,6 +132,16 @@ fun getThumbnailTargetSizePx(cellSizeDp: Float, density: Float = 2.5f): Int {
 private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int = 320): Bitmap? {
     val cacheKey = (image.id shl 16) xor (targetSizePx.toLong() and 0xFFFFL)
     ThumbnailCache.get(cacheKey)?.let { return it }
+
+    // Regular gallery items are also kept on disk, so a thumbnail is decoded from the original only once.
+    val diskEligible = ThumbnailDiskCache.isEligible(context, image)
+    if (diskEligible) {
+        ThumbnailDiskCache.read(context, image, targetSizePx)?.let { fromDisk ->
+            fromDisk.prepareToDraw()
+            ThumbnailCache.put(cacheKey, fromDisk)
+            return fromDisk
+        }
+    }
 
     // For .livp (Apple Live Photo zip) files, make sure the inner JPEG has been
     // extracted to a temp cache file before attempting thumbnail creation.
@@ -303,6 +312,7 @@ private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int
     }
     finalBitmap?.prepareToDraw()
     finalBitmap?.let { ThumbnailCache.put(cacheKey, it) }
+    if (diskEligible && finalBitmap != null) ThumbnailDiskCache.write(context, image, targetSizePx, finalBitmap)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !image.isVideo && !image.isRaw && !image.isGif) {
         if (finalBitmap != null && finalBitmap.hasGainmap()) {
             ThumbnailCache.setHdr(image.id, true)
@@ -386,17 +396,7 @@ fun MediaThumbnail(
 
     if (bitmap == null) {
         LaunchedEffect(cacheKey, image.uri, image.sizeBytes, image.dateModified) {
-            val loaded = withContext(thumbnailDispatcher) {
-                val inFlight = thumbInFlight.incrementAndGet()
-                val perfStart = android.os.SystemClock.elapsedRealtime()
-                try {
-                    loadThumbnail(context, image, targetSizePx)
-                } finally {
-                    thumbInFlight.decrementAndGet()
-                    val perfMs = android.os.SystemClock.elapsedRealtime() - perfStart
-                    if (perfMs > 40) android.util.Log.d("IrisPerf", "thumb ${perfMs}ms inFlight=$inFlight mime=${image.mimeType} target=$targetSizePx")
-                }
-            }
+            val loaded = withContext(thumbnailDispatcher) { loadThumbnail(context, image, targetSizePx) }
             if (loaded != null) {
                 bitmap = loaded
             } else {
