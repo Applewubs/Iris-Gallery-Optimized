@@ -1,3 +1,20 @@
+> [!WARNING]
+> **Unofficial fork with AI-assisted changes**
+>
+> This is an unofficial fork of [Iris Gallery](https://github.com/MohamadOday/iris-gallery) by Mohamad Oday. It is not affiliated with or endorsed by the original author, and problems with this fork should not be reported to him.
+>
+> **The changes in this branch were written with the help of an AI assistant (Claude, by Anthropic)**, guided by measurements on a single Android device. There are no automated tests, and RAW images have not been tested. Read the code before trusting it.
+>
+> What differs from upstream:
+> - Animated images (AVIF, GIF, WebP, APNG) only play on the page you are looking at in the viewer; neighbouring pages stay on their first frame until you swipe to them.
+> - Animated AVIF is decoded with several threads at a higher priority.
+> - File search is faster: it runs a single pass over a precomputed lowercase index.
+> - Thumbnail decoding is limited to 4 at a time, and thumbnails are cached on disk (JPEG, or WebP when they have transparency; 384 MB limit; vault and trash items are never cached).
+>
+> Two animated-AVIF fixes from this work were already accepted upstream ([#263](https://github.com/MohamadOday/iris-gallery/pull/263)).
+>
+> **Installing:** builds of this fork are signed with a debug key, not the official one, and keep the same package name, so Android will not install them over the official app. Switching means uninstalling the official app, which deletes its data. Back up first, especially the vault. Links and badges below point to the original project and its official releases.
+
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" width="112" height="112" alt="Iris Gallery" style="border-radius: 24px;" />
 </p>
