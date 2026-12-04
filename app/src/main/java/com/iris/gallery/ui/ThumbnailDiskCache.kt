@@ -28,15 +28,20 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 internal object ThumbnailDiskCache {
     private const val DIR_NAME = "thumbs"
-    private const val MAX_BYTES = 384L * 1024 * 1024
+    private const val PREFS_NAME = "thumbnail_cache"
+    private const val PREF_MAX_BYTES = "max_bytes"
+    private const val DEFAULT_MAX_BYTES = 384L * 1024 * 1024
     private const val TRIM_EVERY_WRITES = 200
-    private const val TOUCH_AFTER_MS = 6L * 60 * 60 * 1000
     private const val STALE_TMP_MS = 10L * 60 * 1000
     private const val JPEG_QUALITY = 75
     private const val WEBP_QUALITY = 85
 
     @Volatile
     private var dir: File? = null
+
+    // Size limit of the cache; the settings screen can change it.
+    @Volatile
+    var maxBytes: Long = DEFAULT_MAX_BYTES
 
     // Ids of deleted items; their files are removed at the next trim and are never served meanwhile.
     private val removedIds = ConcurrentHashMap.newKeySet<Long>()
@@ -74,8 +79,6 @@ internal object ThumbnailDiskCache {
             if (file.isFile) file.delete()
             return null
         }
-        val now = System.currentTimeMillis()
-        if (now - file.lastModified() > TOUCH_AFTER_MS) file.setLastModified(now)
         return bitmap
     }
 
@@ -83,12 +86,7 @@ internal object ThumbnailDiskCache {
         val appContext = context.applicationContext
         val target = fileFor(appContext, image, targetSizePx)
         writer.execute {
-            runCatching {
-                if (bitmap.isRecycled || target.exists()) return@runCatching
-                val tmp = File(target.parentFile, target.name + ".tmp")
-                tmp.outputStream().buffered().use { out -> compress(bitmap, out) }
-                if (!tmp.renameTo(target)) tmp.delete()
-            }
+            runCatching { writeFile(target, bitmap) }
             if (writesSinceTrim.incrementAndGet() >= TRIM_EVERY_WRITES && trimming.compareAndSet(false, true)) {
                 writesSinceTrim.set(0)
                 try {
@@ -102,6 +100,31 @@ internal object ThumbnailDiskCache {
 
     fun remove(id: Long) {
         removedIds.add(id)
+    }
+
+    /** True when this thumbnail is already stored, so bulk jobs can skip it. */
+    fun contains(context: Context, image: MediaImage, targetSizePx: Int): Boolean =
+        image.id !in removedIds && fileFor(context, image, targetSizePx).isFile
+
+    /**
+     * Stores a thumbnail on the calling thread. Unlike [write] it never drops the request and does not
+     * count towards the periodic trim, so a bulk job can stop at the size limit instead of fighting it.
+     * Returns the bytes written, or 0 when nothing was stored.
+     */
+    fun store(context: Context, image: MediaImage, targetSizePx: Int, bitmap: Bitmap): Long {
+        val target = fileFor(context, image, targetSizePx)
+        return runCatching { writeFile(target, bitmap) }.getOrDefault(0L)
+    }
+
+    private fun writeFile(target: File, bitmap: Bitmap): Long {
+        if (bitmap.isRecycled || target.exists()) return 0L
+        val tmp = File(target.parentFile, target.name + ".tmp")
+        tmp.outputStream().buffered().use { out -> compress(bitmap, out) }
+        if (!tmp.renameTo(target)) {
+            tmp.delete()
+            return 0L
+        }
+        return target.length()
     }
 
     private fun compress(bitmap: Bitmap, out: OutputStream) {
@@ -132,13 +155,48 @@ internal object ThumbnailDiskCache {
 
     private fun directory(context: Context): File {
         dir?.let { return it }
-        return File(context.applicationContext.cacheDir, DIR_NAME).apply { mkdirs() }.also { dir = it }
+        val appContext = context.applicationContext
+        maxBytes = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(PREF_MAX_BYTES, DEFAULT_MAX_BYTES)
+        return File(appContext.cacheDir, DIR_NAME).apply { mkdirs() }.also { dir = it }
     }
 
     // Everything that identifies the thumbnail is in the name, so an edited or replaced file never
     // matches an old entry. The extension is generic because the decoder sniffs the real format.
     private fun fileFor(context: Context, image: MediaImage, targetSizePx: Int): File =
         File(directory(context), "${image.id}_${targetSizePx}_${image.dateModified}_${image.sizeBytes}.img")
+
+    /** Current size of the stored thumbnails in bytes. */
+    fun totalBytes(context: Context): Long =
+        directory(context).listFiles()?.filter { !it.name.endsWith(".tmp") }?.sumOf { it.length() } ?: 0L
+
+    fun fileCount(context: Context): Int =
+        directory(context).listFiles()?.count { it.name.endsWith(".img") } ?: 0
+
+    /** Changes the size limit, keeps it across launches and trims right away if the cache is now over it. */
+    fun setMaxBytes(context: Context, bytes: Long) {
+        val appContext = context.applicationContext
+        directory(appContext)
+        maxBytes = bytes
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putLong(PREF_MAX_BYTES, bytes).apply()
+        writer.execute {
+            if (trimming.compareAndSet(false, true)) {
+                try {
+                    runCatching { trim(appContext) }
+                } finally {
+                    trimming.set(false)
+                }
+            }
+        }
+    }
+
+    fun clear(context: Context) {
+        directory(context).listFiles()?.forEach { it.delete() }
+    }
+
+    // File name format: id_target_dateModified_size.img
+    private fun photoDate(file: File): Long =
+        file.name.removeSuffix(".img").split('_').getOrNull(2)?.toLongOrNull() ?: 0L
 
     private fun trim(context: Context) {
         val files = directory(context).listFiles() ?: return
@@ -161,12 +219,14 @@ internal object ThumbnailDiskCache {
                 continue
             }
             total += file.length()
-            live.add(file to modified)
+            live.add(file to photoDate(file))
         }
-        if (total <= MAX_BYTES) return
+        val limit = maxBytes
+        if (total <= limit) return
 
-        // Oldest first, down to 90% of the limit so the next writes do not trim again right away.
-        val goal = (MAX_BYTES * 0.9).toLong()
+        // Oldest photos first (by their modification date), down to 90% of the limit so the next
+        // writes do not trim again right away.
+        val goal = (limit * 0.9).toLong()
         for ((file, _) in live.sortedBy { it.second }) {
             if (total <= goal) break
             val length = file.length()
