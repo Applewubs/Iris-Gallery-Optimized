@@ -8,7 +8,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.iris.gallery"
+        applicationId = "com.iris.gallery.optimized"
         minSdk = 26
         targetSdk = 35
         versionCode = 25
