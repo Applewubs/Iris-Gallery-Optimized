@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -15,6 +17,29 @@ android {
         versionName = "0.9.9"
     }
 
+    // Release signing: read from keystore.properties (git-ignored) or from environment variables (CI).
+    // Without either, 'optimized' falls back to the debug key so the project still builds for anyone.
+    val keystoreProps = Properties().apply {
+        val f = rootProject.file("keystore.properties")
+        if (f.exists()) f.inputStream().use { load(it) }
+    }
+    fun signingValue(propKey: String, envKey: String): String? =
+        keystoreProps.getProperty(propKey) ?: System.getenv(envKey)
+
+    signingConfigs {
+        val storePath = signingValue("storeFile", "KEYSTORE_FILE")
+        if (storePath != null) {
+            create("fork") {
+                storeFile = file(storePath)
+                storePassword = signingValue("storePassword", "KEYSTORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "KEY_PASSWORD")
+            }
+        } else {
+            logger.warn("No signing keystore configured: 'optimized' will be signed with the debug key.")
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -28,7 +53,7 @@ android {
         }
         create("optimized") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("fork") ?: signingConfigs.getByName("debug")
             matchingFallbacks += listOf("release")
             isMinifyEnabled = false
             isShrinkResources = false

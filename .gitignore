@@ -12,6 +12,7 @@ app/build/
 
 # Local configuration & keys
 local.properties
+keystore.properties
 .signing/
 *.jks
 *.keystore
