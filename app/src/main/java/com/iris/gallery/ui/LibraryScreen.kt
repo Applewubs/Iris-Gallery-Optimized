@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.FolderOff
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -77,6 +78,7 @@ fun LibraryScreen(
         LibraryItemEntry("folder_view", Icons.Outlined.Folder, stringResource(R.string.section_folder_view), stringResource(R.string.section_folder_view_desc)),
         LibraryItemEntry("excluded_folders", Icons.Outlined.FolderOff, stringResource(R.string.excluded_folders_title), stringResource(R.string.excluded_folders_desc)),
         LibraryItemEntry("rescan", Icons.Outlined.Refresh, stringResource(R.string.rescan_media_title), stringResource(R.string.rescan_media_subtitle)),
+        LibraryItemEntry("thumbnail_cache", Icons.Outlined.Storage, stringResource(R.string.library_thumbnail_cache_title), stringResource(R.string.library_thumbnail_cache_subtitle)),
     )
     val entriesByKey = entries.associateBy { it.key }
     val orderedKeys = remember(order) { normalizeLibraryOrder(order) }

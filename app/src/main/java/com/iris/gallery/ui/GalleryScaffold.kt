@@ -1287,6 +1287,7 @@ internal fun GalleryScaffold(
                                 destination == 3 && librarySection == "memories" -> stringResource(R.string.section_memories)
                                 destination == 3 && librarySection == "formats" -> stringResource(R.string.library_formats_title)
                                 destination == 3 && librarySection == "editor" -> stringResource(R.string.library_editor_title)
+                                destination == 3 && librarySection == "thumbnail_cache" -> stringResource(R.string.library_thumbnail_cache_title)
                                 destination == 3 && librarySection == "folder_view" -> stringResource(R.string.section_folder_view)
                                 destination == 3 && librarySection != null -> librarySection!!.replaceFirstChar { it.uppercase() }
                                 destination == 2 -> favoritesTabLabel
@@ -1972,6 +1973,7 @@ internal fun GalleryScaffold(
                     onInvalidMedia = onInvalidMedia,
                     onRegisterBoundsResolver = { boundsResolvers["media"] = it },
                     onRegisterScrollToMedia = { scrollToResolvers["media"] = it },
+                    publishThumbnailPlan = fileSearchQuery.isBlank(),
                   ) { if (selectedIds.isNotEmpty()) toggleSelection(it.id) else if (onPick != null) onPick(it) else { activeViewerSourceKey = "media"; viewerImages = displayedItems; selectedId = it.id; viewerSessionId += 1 } }
                   else if (fileSearchQuery.isNotBlank()) EmptyState(stringResource(R.string.empty_search_files, fileSearchQuery), gridPadding)
                   else EmptyState(
@@ -2357,6 +2359,7 @@ internal fun GalleryScaffold(
                                 favorites = favorites,
                             ) { editorImage = it }
                         }
+                        "thumbnail_cache" -> ThumbnailCacheScreen(padding = padding)
                         "duplicates" -> DuplicateReviewScreen(
                             state = duplicateState,
                             padding = padding,

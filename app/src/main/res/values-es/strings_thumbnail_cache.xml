@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_thumbnail_cache_title">Caché de miniaturas</string>
+    <string name="library_thumbnail_cache_subtitle">Precarga miniaturas y gestiona el tamaño de la caché</string>
+    <string name="thumb_cache_usage">%1$s de %2$s usados · %3$d miniaturas</string>
+    <string name="thumb_cache_limit_label">Límite de tamaño</string>
+    <string name="thumb_cache_preload_desc">Crea las miniaturas por adelantado, empezando por las fotos más recientes, hasta llegar al límite de tamaño. Android puede vaciar la caché cuando falta espacio.</string>
+    <string name="thumb_cache_preload_button">Precargar miniaturas</string>
+    <string name="thumb_cache_cancel">Cancelar</string>
+    <string name="thumb_cache_progress">%1$d de %2$d</string>
+    <string name="thumb_cache_done">Todas las miniaturas están listas</string>
+    <string name="thumb_cache_limit_reached">Detenido: la caché llegó a su límite de tamaño</string>
+    <string name="thumb_cache_cancelled">Cancelado</string>
+    <string name="thumb_cache_no_plan">Abre primero la pestaña de fotos para que la app sepa qué precargar</string>
+    <string name="thumb_cache_clear">Borrar caché</string>
+    <string name="thumb_preload_channel">Precarga de miniaturas</string>
+    <string name="thumb_preload_notification_title">Precargando miniaturas</string>
+</resources>
