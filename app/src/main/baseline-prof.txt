@@ -1,0 +1,11 @@
+# Hand-written baseline profile: tells ART to compile the app's own code (and the libraries that do
+# most of the work in the gallery) ahead of time, so a fresh install runs smoothly without having to
+# warm up first. H = hot, S = startup, P = post startup.
+HSPLcom/iris/gallery/**;->**(**)**
+Lcom/iris/gallery/**;
+
+# Image loading and the AVIF decoder.
+HSPLcoil3/**;->**(**)**
+Lcoil3/**;
+HSPLorg/aomedia/avif/android/**;->**(**)**
+Lorg/aomedia/avif/android/**;
