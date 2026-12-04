@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_thumbnail_cache_title">Thumbnail cache</string>
+    <string name="library_thumbnail_cache_subtitle">Preload thumbnails and manage the cache size</string>
+    <string name="thumb_cache_usage">%1$s of %2$s used · %3$d thumbnails</string>
+    <string name="thumb_cache_limit_label">Size limit</string>
+    <string name="thumb_cache_preload_desc">Creates thumbnails ahead of time, newest photos first, until the size limit is reached. Android may clear the cache when storage runs low.</string>
+    <string name="thumb_cache_preload_button">Preload thumbnails</string>
+    <string name="thumb_cache_cancel">Cancel</string>
+    <string name="thumb_cache_progress">%1$d of %2$d</string>
+    <string name="thumb_cache_done">All thumbnails are ready</string>
+    <string name="thumb_cache_limit_reached">Stopped: the cache reached its size limit</string>
+    <string name="thumb_cache_cancelled">Cancelled</string>
+    <string name="thumb_cache_no_plan">Open the Photos tab first, so the app knows what to preload</string>
+    <string name="thumb_cache_clear">Clear cache</string>
+    <string name="thumb_preload_channel">Thumbnail preloading</string>
+    <string name="thumb_preload_notification_title">Preloading thumbnails</string>
+</resources>

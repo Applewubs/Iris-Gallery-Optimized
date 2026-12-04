@@ -27,7 +27,8 @@ internal val DEFAULT_LIBRARY_ORDER = listOf(
     "formats",
     "folder_view",
     "excluded_folders",
-    "rescan"
+    "rescan",
+    "thumbnail_cache"
 )
 
 internal fun normalizeLibraryOrder(saved: List<String>): List<String> {

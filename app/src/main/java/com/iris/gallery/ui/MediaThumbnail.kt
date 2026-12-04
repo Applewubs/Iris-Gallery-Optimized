@@ -143,6 +143,23 @@ private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int
         }
     }
 
+    val finalBitmap = decodeThumbnail(context, image, targetSizePx)
+    finalBitmap?.prepareToDraw()
+    finalBitmap?.let { ThumbnailCache.put(cacheKey, it) }
+    if (diskEligible && finalBitmap != null) ThumbnailDiskCache.write(context, image, targetSizePx, finalBitmap)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !image.isVideo && !image.isRaw && !image.isGif) {
+        if (finalBitmap != null && finalBitmap.hasGainmap()) {
+            ThumbnailCache.setHdr(image.id, true)
+        }
+    }
+    return finalBitmap
+}
+
+/**
+ * Decodes a thumbnail from the original file and returns it as is, without touching the memory or disk
+ * caches. [loadThumbnail] wraps it with the caches; bulk jobs such as the preloader call it directly.
+ */
+internal fun decodeThumbnail(context: Context, image: MediaImage, targetSizePx: Int): Bitmap? {
     // For .livp (Apple Live Photo zip) files, make sure the inner JPEG has been
     // extracted to a temp cache file before attempting thumbnail creation.
     if (image.path.endsWith(".livp", ignoreCase = true)) {
@@ -314,14 +331,6 @@ private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int
                     }
                 }
             }.getOrNull()
-        }
-    }
-    finalBitmap?.prepareToDraw()
-    finalBitmap?.let { ThumbnailCache.put(cacheKey, it) }
-    if (diskEligible && finalBitmap != null) ThumbnailDiskCache.write(context, image, targetSizePx, finalBitmap)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !image.isVideo && !image.isRaw && !image.isGif) {
-        if (finalBitmap != null && finalBitmap.hasGainmap()) {
-            ThumbnailCache.setHdr(image.id, true)
         }
     }
     return finalBitmap

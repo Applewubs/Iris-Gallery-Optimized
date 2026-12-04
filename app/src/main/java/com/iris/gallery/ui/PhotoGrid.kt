@@ -139,6 +139,11 @@ private fun bucketThumbnailSizePx(maxDimPx: Int): Int {
     return 768
 }
 
+// Thumbnail size of a mosaic tile. Shared with the thumbnail preloader through [ThumbnailPlan], so the
+// two always agree on which cached file a tile will ask for.
+private fun mosaicTileTargetPx(tileWidthPx: Int, rowHeightPx: Int): Int =
+    bucketThumbnailSizePx(maxOf(tileWidthPx, rowHeightPx)).coerceAtLeast(384)
+
 private fun buildMosaicEntries(
     groups: List<Map.Entry<String, List<MediaImage>>>,
     showTimeline: Boolean,
@@ -315,6 +320,7 @@ internal fun PhotoGrid(
     onSetDateSelection: ((List<Long>, Boolean) -> Unit)? = null,
     onInvalidMedia: ((MediaImage) -> Unit)? = null,
     onRegisterBoundsResolver: (((Long) -> Rect?) -> Unit)? = null,
+    publishThumbnailPlan: Boolean = false,
     onOpen: (MediaImage) -> Unit,
 ) {
     val currentLocale = rememberAppLocale()
@@ -417,6 +423,28 @@ internal fun PhotoGrid(
             spacingPx = spacingPx,
             headerHeightPx = headerHeight,
         )
+    }
+
+    if (publishThumbnailPlan) {
+        val gridTargetPx = remember(actualColumns) { getThumbnailTargetSizePx(actualColumns) }
+        LaunchedEffect(isMosaic, mosaicEntries, images, gridTargetPx) {
+            val plan = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                if (isMosaic) {
+                    val list = ArrayList<ThumbnailPlan.Entry>(images.size)
+                    for (entry in mosaicEntries) {
+                        if (entry is MosaicEntry.PhotoRow) {
+                            for (tile in entry.tiles) {
+                                list.add(ThumbnailPlan.Entry(tile.image, mosaicTileTargetPx(tile.widthPx, entry.heightPx)))
+                            }
+                        }
+                    }
+                    list
+                } else {
+                    images.map { ThumbnailPlan.Entry(it, gridTargetPx) }
+                }
+            }
+            ThumbnailPlan.publish(plan)
+        }
     }
 
     val rowLayout = remember(isMosaic, groups, showTimeline, actualColumns, timelineItems.size, mosaicEntries) {
@@ -910,7 +938,7 @@ internal fun PhotoGrid(
                                     val selected = image.id in selectedIds
                                     val tileWidthDp = with(density) { tile.widthPx.toDp() }
                                     val tileTargetPx = remember(tile.widthPx, entry.heightPx) {
-                                        bucketThumbnailSizePx(maxOf(tile.widthPx, entry.heightPx)).coerceAtLeast(384)
+                                        mosaicTileTargetPx(tile.widthPx, entry.heightPx)
                                     }
                                     Box(
                                         Modifier
