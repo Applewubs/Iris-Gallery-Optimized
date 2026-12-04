@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * It never fills the in-memory cache and does not use the dropping write queue of
  * [ThumbnailDiskCache.write]; it stores each thumbnail itself, so the work paces itself.
+ *
+ * Photos whose decoding killed the process earlier are skipped, see [ThumbnailQuarantine].
  */
 internal object ThumbnailPreloader {
     enum class State { IDLE, RUNNING, DONE, LIMIT_REACHED, CANCELLED, NO_PLAN }
@@ -57,8 +59,11 @@ internal object ThumbnailPreloader {
 
     suspend fun run(context: Context, plan: List<ThumbnailPlan.Entry>) {
         val appContext = context.applicationContext
+        // Must come before the filter below and before any marker is opened.
+        ThumbnailQuarantine.recoverAfterCrash(appContext, WORKERS)
         val items = plan
             .filter { ThumbnailDiskCache.isEligible(appContext, it.image) }
+            .filter { !ThumbnailQuarantine.contains(appContext, it.image.id) }
             .sortedByDescending { it.image.dateModified }
         if (items.isEmpty()) {
             _progress.value = Progress(State.NO_PLAN)
@@ -75,30 +80,36 @@ internal object ThumbnailPreloader {
 
         try {
             coroutineScope {
-                repeat(WORKERS) {
+                repeat(WORKERS) { worker ->
                     launch(dispatcher) {
-                        while (true) {
-                            ensureActive()
-                            if (bytes.get() >= limit) {
-                                limitHit.set(true)
-                                break
-                            }
-                            val index = next.getAndIncrement()
-                            if (index >= items.size) break
-                            val entry = items[index]
-                            if (!ThumbnailDiskCache.contains(appContext, entry.image, entry.targetPx)) {
-                                val bitmap = runCatching {
-                                    decodeThumbnail(appContext, entry.image, entry.targetPx)
-                                }.getOrNull()
-                                if (bitmap != null) {
-                                    bytes.addAndGet(ThumbnailDiskCache.store(appContext, entry.image, entry.targetPx, bitmap))
-                                    // Not shared with any cache, so it can be released right away.
-                                    bitmap.recycle()
+                        // Records which photo this worker is decoding, to find out who to blame if
+                        // the native decoder ever takes the whole process down.
+                        ThumbnailQuarantine.Marker(appContext, worker).use { marker ->
+                            while (true) {
+                                ensureActive()
+                                if (bytes.get() >= limit) {
+                                    limitHit.set(true)
+                                    break
                                 }
-                            }
-                            val done = processed.incrementAndGet()
-                            if (done % PROGRESS_EVERY == 0) {
-                                _progress.value = Progress(State.RUNNING, done, items.size, bytes.get())
+                                val index = next.getAndIncrement()
+                                if (index >= items.size) break
+                                val entry = items[index]
+                                if (!ThumbnailDiskCache.contains(appContext, entry.image, entry.targetPx)) {
+                                    marker.begin(entry.image.id)
+                                    val bitmap = runCatching {
+                                        decodeThumbnail(appContext, entry.image, entry.targetPx)
+                                    }.getOrNull()
+                                    if (bitmap != null) {
+                                        bytes.addAndGet(ThumbnailDiskCache.store(appContext, entry.image, entry.targetPx, bitmap))
+                                        // Not shared with any cache, so it can be released right away.
+                                        bitmap.recycle()
+                                    }
+                                    marker.end()
+                                }
+                                val done = processed.incrementAndGet()
+                                if (done % PROGRESS_EVERY == 0) {
+                                    _progress.value = Progress(State.RUNNING, done, items.size, bytes.get())
+                                }
                             }
                         }
                     }
