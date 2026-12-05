@@ -37,7 +37,7 @@ import java.util.Locale
 
 private val LIMIT_OPTIONS_MB = listOf(128, 256, 384, 512, 1024)
 
-private data class CacheStats(val bytes: Long, val files: Int, val limit: Long)
+private data class CacheStats(val bytes: Long, val files: Int, val limit: Long, val quarantined: Int)
 
 private fun formatSize(bytes: Long): String {
     val mb = bytes / 1048576.0
@@ -54,12 +54,17 @@ fun ThumbnailCacheScreen(padding: PaddingValues) {
     val running = progress.state == ThumbnailPreloader.State.RUNNING
     var refresh by remember { mutableIntStateOf(0) }
 
-    val stats by produceState(CacheStats(0L, 0, ThumbnailDiskCache.maxBytes), refresh, running) {
+    val stats by produceState(CacheStats(0L, 0, ThumbnailDiskCache.maxBytes, 0), refresh, running) {
         while (true) {
             value = withContext(Dispatchers.IO) {
                 // The bytes are read first: that is what loads the saved size limit.
                 val bytes = ThumbnailDiskCache.totalBytes(context)
-                CacheStats(bytes, ThumbnailDiskCache.fileCount(context), ThumbnailDiskCache.maxBytes)
+                CacheStats(
+                    bytes,
+                    ThumbnailDiskCache.fileCount(context),
+                    ThumbnailDiskCache.maxBytes,
+                    ThumbnailQuarantine.count(context),
+                )
             }
             delay(if (running) 1000 else 5000)
         }
@@ -149,11 +154,14 @@ fun ThumbnailCacheScreen(padding: PaddingValues) {
         OutlinedButton(
             onClick = {
                 scope.launch {
-                    withContext(Dispatchers.IO) { ThumbnailDiskCache.clear(context) }
+                    withContext(Dispatchers.IO) {
+                        ThumbnailDiskCache.clear(context)
+                        ThumbnailQuarantine.clear(context)
+                    }
                     refresh++
                 }
             },
-            enabled = !running && stats.files > 0,
+            enabled = !running && (stats.files > 0 || stats.quarantined > 0),
         ) {
             Text(stringResource(R.string.thumb_cache_clear))
         }
