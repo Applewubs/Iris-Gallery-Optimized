@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="about_fork_label">Optimized fork: downloads &amp; bug reports</string>
+    <string name="about_original_label">Original project</string>
+</resources>
