@@ -241,6 +241,9 @@ private class AnimatedAvifDrawable(
                 var completedLoops = 0
                 var currentFrameIndex = 0
                 var targetBitmap = spare.removeFirst()
+                // A fresh decoder's first nextFrame() returns frame 0 again (not 1), which repeated
+                // frame 0 and skipped the last frame on the first loop. Seek explicitly once.
+                var needsSeek = true
 
                 while (isActive && running && completedLoops < maxLoops) {
                     val delayMs = frameDurationsMs.getOrElse(currentFrameIndex) { 100L }
@@ -252,8 +255,9 @@ private class AnimatedAvifDrawable(
                         if (!infinite && completedLoops >= maxLoops) break
                     }
 
-                    val status = if (nextIndex == 0) {
-                        decoder.nthFrame(0, targetBitmap)
+                    val status = if (nextIndex == 0 || needsSeek) {
+                        needsSeek = false
+                        decoder.nthFrame(nextIndex, targetBitmap)
                     } else {
                         val seqStatus = decoder.nextFrame(targetBitmap)
                         if (seqStatus == 0) 0 else decoder.nthFrame(nextIndex, targetBitmap)
