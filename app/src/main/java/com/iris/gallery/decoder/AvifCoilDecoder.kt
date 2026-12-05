@@ -25,10 +25,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.aomedia.avif.android.AvifDecoder
+import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -159,7 +162,29 @@ class AvifCoilDecoder(
 }
 
 // libavif decodes on a single thread unless told otherwise, which is too slow for large animations.
-private val PLAYBACK_DECODE_THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+// More threads than fast cores hurt: on big.LITTLE phones the extra ones land on slow cores and the
+// decoder waits for them (Poco M5, 2 fast + 6 slow cores: 4 threads were ~50% slower than 2).
+private val PLAYBACK_DECODE_THREADS = playbackDecodeThreads()
+
+private fun playbackDecodeThreads(): Int {
+    val cores = Runtime.getRuntime().availableProcessors()
+    val capacities = IntArray(cores) { cpu ->
+        runCatching { File("/sys/devices/system/cpu/cpu$cpu/cpu_capacity").readText().trim().toInt() }.getOrDefault(0)
+    }
+    val readable = capacities.filter { it > 0 }
+    // Without readable capacities, keep the previous heuristic.
+    if (readable.isEmpty()) return cores.coerceIn(1, 4)
+    val strongest = readable.maxOrNull() ?: return cores.coerceIn(1, 4)
+    // Cores within 75% of the strongest one count as fast.
+    val fast = readable.count { it * 4 >= strongest * 3 }
+    return fast.coerceIn(1, 4)
+}
+
+// Memory allowed for all the bitmaps of one playback (shown + decoding + retired + queued).
+private const val PLAYBACK_BITMAP_BUDGET_BYTES = 48L * 1024 * 1024
+private const val MAX_LOOKAHEAD_FRAMES = 4
+
+private class DecodedFrame(val bitmap: Bitmap, val index: Int)
 
 // Playback decoding is latency sensitive, so it runs on threads with a more favourable priority.
 // The decoder's own worker threads inherit the priority of the thread that creates them.
@@ -232,55 +257,80 @@ private class AnimatedAvifDrawable(
                 running = false
                 return@launch
             }
-            val spare = ArrayDeque<Bitmap>()
-            repeat(2) { spare.addLast(Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)) }
             try {
                 // libavif uses negative repetitionCount (-1 unknown, -2 infinite) for endless looping.
                 val infinite = repetitionCount < 0
                 val maxLoops = if (infinite) Int.MAX_VALUE else (repetitionCount + 1).coerceAtLeast(1)
-                var completedLoops = 0
-                var currentFrameIndex = 0
-                var targetBitmap = spare.removeFirst()
-                // A fresh decoder's first nextFrame() returns frame 0 again (not 1), which repeated
-                // frame 0 and skipped the last frame on the first loop. Seek explicitly once.
-                var needsSeek = true
+                // The decoder runs ahead of the display clock through a small queue of decoded frames.
+                // Key and reference frames cost several times the average; the queue absorbs those
+                // spikes instead of delaying the display. Its depth is bounded by a bitmap memory budget.
+                val frameBytes = frameWidth.toLong() * frameHeight * 4
+                val lookahead = (PLAYBACK_BITMAP_BUDGET_BYTES / frameBytes - 3).toInt().coerceIn(1, MAX_LOOKAHEAD_FRAMES)
+                // Bitmaps travel free -> decoder -> ready -> front -> retired -> free. A bitmap that has
+                // just left the screen is reused only after the next swap, so HWUI never reads one that
+                // is being rewritten (the cause of the repeated frames fixed in PR #263).
+                val free = Channel<Bitmap>(Channel.UNLIMITED)
+                repeat(lookahead + 2) { free.trySend(Bitmap.createBitmap(frameWidth, frameHeight, Bitmap.Config.ARGB_8888)) }
+                val ready = Channel<DecodedFrame>(lookahead)
 
-                while (isActive && running && completedLoops < maxLoops) {
-                    val delayMs = frameDurationsMs.getOrElse(currentFrameIndex) { 100L }
-                    val decodeStart = SystemClock.uptimeMillis()
-
-                    val nextIndex = (currentFrameIndex + 1) % frameCount
-                    if (nextIndex == 0) {
-                        completedLoops++
-                        if (!infinite && completedLoops >= maxLoops) break
+                coroutineScope {
+                    val producer = launch {
+                        var index = 0
+                        var completedLoops = 0
+                        // A fresh decoder's first nextFrame() returns frame 0 again (not 1), which repeated
+                        // frame 0 and skipped the last frame on the first loop. Seek explicitly once.
+                        var needsSeek = true
+                        try {
+                            while (isActive) {
+                                val nextIndex = (index + 1) % frameCount
+                                if (nextIndex == 0) {
+                                    completedLoops++
+                                    if (!infinite && completedLoops >= maxLoops) break
+                                }
+                                val target = free.receive()
+                                val status = if (nextIndex == 0 || needsSeek) {
+                                    needsSeek = false
+                                    decoder.nthFrame(nextIndex, target)
+                                } else {
+                                    val seqStatus = decoder.nextFrame(target)
+                                    if (seqStatus == 0) 0 else decoder.nthFrame(nextIndex, target)
+                                }
+                                if (status != 0) break
+                                ready.send(DecodedFrame(target, nextIndex))
+                                index = nextIndex
+                            }
+                        } finally {
+                            ready.close()
+                        }
                     }
 
-                    val status = if (nextIndex == 0 || needsSeek) {
-                        needsSeek = false
-                        decoder.nthFrame(nextIndex, targetBitmap)
-                    } else {
-                        val seqStatus = decoder.nextFrame(targetBitmap)
-                        if (seqStatus == 0) 0 else decoder.nthFrame(nextIndex, targetBitmap)
+                    // Display clock: frame 0 is already on screen; each following frame is due after the
+                    // duration of the one shown, or as soon as it is decoded if that is later.
+                    var shown = 0
+                    var swapAt = SystemClock.uptimeMillis()
+                    var retired: Bitmap? = null
+                    while (isActive && running) {
+                        val dueAt = swapAt + frameDurationsMs.getOrElse(shown) { 100L }
+                        val wait = dueAt - SystemClock.uptimeMillis()
+                        if (wait > 0L) delay(wait)
+                        val frame = ready.receiveCatching().getOrNull() ?: break
+                        if (!isActive || !running) break
+                        val now = SystemClock.uptimeMillis()
+                        val lateBy = now - dueAt
+                        synchronized(frameLock) {
+                            val previous = frontBitmap
+                            frontBitmap = frame.bitmap
+                            retired?.let { free.trySend(it) }
+                            retired = previous
+                        }
+                        shown = frame.index
+                        // Timer jitter keeps the timeline; a real stall restarts it (slows down, never skips).
+                        swapAt = if (lateBy < 10L) dueAt else now
+                        mainHandler.post {
+                            if (running) invalidateSelf()
+                        }
                     }
-                    if (status != 0) break
-
-                    val elapsed = SystemClock.uptimeMillis() - decodeStart
-                    val remaining = delayMs - elapsed
-                    if (remaining > 0L) {
-                        delay(remaining)
-                    }
-                    if (!isActive || !running) break
-
-                    synchronized(frameLock) {
-                        val previousFront = frontBitmap
-                        frontBitmap = targetBitmap
-                        spare.addLast(previousFront)
-                        targetBitmap = spare.removeFirst()
-                    }
-                    currentFrameIndex = nextIndex
-                    mainHandler.post {
-                        if (running) invalidateSelf()
-                    }
+                    producer.cancel()
                 }
             } finally {
                 decoder.release()
