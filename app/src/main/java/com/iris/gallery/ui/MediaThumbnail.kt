@@ -413,7 +413,9 @@ fun MediaThumbnail(
     if (!hasExactBitmap) {
         LaunchedEffect(cacheKey, image.uri, image.sizeBytes, image.dateModified) {
             val decodeDispatcher = if (image.isVideo) VideoThumbnailDispatcher else ThumbnailDecodeDispatcher
-            val loaded = withContext(decodeDispatcher) { loadThumbnail(context, image, targetSizePx) }
+            val loaded = withContext(decodeDispatcher) {
+                ThumbnailLoadActivity.track { loadThumbnail(context, image, targetSizePx) }
+            }
             if (loaded != null) {
                 bitmap = loaded
                 hasExactBitmap = true

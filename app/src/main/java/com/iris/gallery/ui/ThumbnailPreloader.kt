@@ -2,10 +2,12 @@ package com.iris.gallery.ui
 
 import android.content.Context
 import android.os.Process
+import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,6 +41,7 @@ internal object ThumbnailPreloader {
 
     private const val WORKERS = 3
     private const val PROGRESS_EVERY = 20
+    private const val UI_WAIT_POLL_MS = 100L
 
     private val _progress = MutableStateFlow(Progress())
     val progress: StateFlow<Progress> = _progress.asStateFlow()
@@ -87,6 +90,8 @@ internal object ThumbnailPreloader {
                         ThumbnailQuarantine.Marker(appContext, worker).use { marker ->
                             while (true) {
                                 ensureActive()
+                                // The grid's own thumbnails come first: wait before claiming an item.
+                                while (ThumbnailLoadActivity.isBusy()) delay(UI_WAIT_POLL_MS)
                                 if (bytes.get() >= limit) {
                                     limitHit.set(true)
                                     break
@@ -122,4 +127,32 @@ internal object ThumbnailPreloader {
             throw e
         }
     }
+}
+
+/**
+ * Tells the preloader when the grid is loading its own thumbnails, so the preload can step aside
+ * instead of competing for threads and disk. [track] wraps the real work of a grid load (it is not
+ * counted while the request is still waiting for a slot, or after it was cancelled), and [isBusy] stays
+ * true for a short grace period afterwards to avoid starting and stopping on every single tile.
+ */
+internal object ThumbnailLoadActivity {
+    private const val GRACE_MS = 300L
+
+    private val active = AtomicInteger(0)
+
+    @Volatile
+    private var lastEnd = 0L
+
+    fun <T> track(block: () -> T): T {
+        active.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            lastEnd = SystemClock.uptimeMillis()
+            active.decrementAndGet()
+        }
+    }
+
+    fun isBusy(): Boolean =
+        active.get() > 0 || SystemClock.uptimeMillis() - lastEnd < GRACE_MS
 }
