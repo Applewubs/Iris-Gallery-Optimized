@@ -411,7 +411,9 @@ fun MediaThumbnail(
 
     if (bitmap == null) {
         LaunchedEffect(cacheKey, image.uri, image.sizeBytes, image.dateModified) {
-            val loaded = withContext(thumbnailDispatcher) { loadThumbnail(context, image, targetSizePx) }
+            val loaded = withContext(thumbnailDispatcher) {
+                ThumbnailLoadActivity.track { loadThumbnail(context, image, targetSizePx) }
+            }
             if (loaded != null) {
                 bitmap = loaded
             } else {
