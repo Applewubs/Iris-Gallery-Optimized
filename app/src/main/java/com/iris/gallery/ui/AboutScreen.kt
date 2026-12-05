@@ -215,7 +215,15 @@ fun AboutScreen(
 
                     AboutLinkRow(
                         icon = Icons.Outlined.Code,
-                        title = androidx.compose.ui.res.stringResource(R.string.about_source_label),
+                        title = androidx.compose.ui.res.stringResource(R.string.about_fork_label),
+                        subtitle = "github.com/Applewubs/iris-gallery"
+                    ) { openUrl("https://github.com/Applewubs/iris-gallery") }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    AboutLinkRow(
+                        icon = Icons.Outlined.Code,
+                        title = androidx.compose.ui.res.stringResource(R.string.about_original_label),
                         subtitle = androidx.compose.ui.res.stringResource(R.string.about_source_url)
                     ) { openUrl("https://github.com/MohamadOday/iris-gallery") }
 
