@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 class ThumbnailPreloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
+    private val notifyLock = Any()
+    private var finished = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -46,11 +48,14 @@ class ThumbnailPreloadService : Service() {
         }
 
         val manager = getSystemService(NotificationManager::class.java)
+        synchronized(notifyLock) { finished = false }
         job = scope.launch {
             val watcher = launch {
                 ThumbnailPreloader.progress.collect { progress ->
                     if (progress.state == ThumbnailPreloader.State.RUNNING) {
-                        manager.notify(NOTIFICATION_ID, buildNotification(progress))
+                        synchronized(notifyLock) {
+                            if (!finished) manager.notify(NOTIFICATION_ID, buildNotification(progress))
+                        }
                     }
                 }
             }
@@ -58,7 +63,9 @@ class ThumbnailPreloadService : Service() {
                 ThumbnailPreloader.run(applicationContext, ThumbnailPlan.entries)
             } finally {
                 watcher.cancel()
+                synchronized(notifyLock) { finished = true }
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                manager.cancel(NOTIFICATION_ID)
                 stopSelf()
             }
         }
