@@ -129,7 +129,29 @@ fun getThumbnailTargetSizePx(cellSizeDp: Float, density: Float = 2.5f): Int {
     }
 }
 
-private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int = 320): Bitmap? {
+// Sizes the grid stores on disk; a tiny thumbnail (viewer filmstrip) is scaled down from one of these.
+private val REUSE_TARGETS = intArrayOf(384, 320, 512, 256, 768)
+
+private fun scaleDownTo(src: Bitmap, maxDim: Int): Bitmap {
+    val longest = maxOf(src.width, src.height)
+    if (longest <= maxDim) return src
+    val s = maxDim.toFloat() / longest
+    val out = Bitmap.createScaledBitmap(
+        src,
+        (src.width * s).toInt().coerceAtLeast(1),
+        (src.height * s).toInt().coerceAtLeast(1),
+        true,
+    )
+    if (out !== src) src.recycle()
+    return out
+}
+
+/**
+ * [reuseLarger]: for tiny thumbnails that are not part of the preload plan (the viewer filmstrip). Instead of
+ * decoding the original and storing one more file per photo, it scales down a thumbnail the grid already
+ * stored. If none exists it decodes as usual but writes nothing to the disk cache.
+ */
+private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int = 320, reuseLarger: Boolean = false): Bitmap? {
     val cacheKey = (image.id shl 16) xor (targetSizePx.toLong() and 0xFFFFL)
     ThumbnailCache.get(cacheKey)?.let { return it }
 
@@ -141,12 +163,22 @@ private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int
             ThumbnailCache.put(cacheKey, fromDisk)
             return fromDisk
         }
+        if (reuseLarger) {
+            for (t in REUSE_TARGETS) {
+                if (t <= targetSizePx) continue
+                val big = ThumbnailDiskCache.read(context, image, t) ?: continue
+                val small = scaleDownTo(big, targetSizePx)
+                small.prepareToDraw()
+                ThumbnailCache.put(cacheKey, small)
+                return small
+            }
+        }
     }
 
     val finalBitmap = decodeThumbnail(context, image, targetSizePx)
     finalBitmap?.prepareToDraw()
     finalBitmap?.let { ThumbnailCache.put(cacheKey, it) }
-    if (diskEligible && finalBitmap != null) ThumbnailDiskCache.write(context, image, targetSizePx, finalBitmap)
+    if (diskEligible && !reuseLarger && finalBitmap != null) ThumbnailDiskCache.write(context, image, targetSizePx, finalBitmap)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !image.isVideo && !image.isRaw && !image.isGif) {
         if (finalBitmap != null && finalBitmap.hasGainmap()) {
             ThumbnailCache.setHdr(image.id, true)
@@ -398,6 +430,7 @@ fun MediaThumbnail(
     isFavorite: Boolean = false,
     animateGifs: Boolean = false,
     isScrubbing: Boolean = false,
+    reuseLarger: Boolean = false,
     onInvalidMedia: ((MediaImage) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -412,7 +445,7 @@ fun MediaThumbnail(
     if (bitmap == null) {
         LaunchedEffect(cacheKey, image.uri, image.sizeBytes, image.dateModified) {
             val loaded = withContext(thumbnailDispatcher) {
-                ThumbnailLoadActivity.track { loadThumbnail(context, image, targetSizePx) }
+                ThumbnailLoadActivity.track { loadThumbnail(context, image, targetSizePx, reuseLarger) }
             }
             if (loaded != null) {
                 bitmap = loaded

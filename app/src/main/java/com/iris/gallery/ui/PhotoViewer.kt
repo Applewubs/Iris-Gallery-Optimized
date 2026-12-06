@@ -1541,6 +1541,7 @@ internal fun PhotoViewer(
                                     targetSizePx = 180,
                                     showVideoDuration = false,
                                     showFormatBadge = false,
+                                    reuseLarger = true,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                                 if (item.isVideo) {
