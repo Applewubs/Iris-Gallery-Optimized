@@ -13,8 +13,8 @@ android {
         applicationId = "com.iris.gallery.optimized"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.9.9-opt.2"
+        versionCode = 27
+        versionName = "0.9.9-opt.3"
     }
 
     // Release signing: read from keystore.properties (git-ignored) or from environment variables (CI).
