@@ -143,7 +143,7 @@ private fun bucketThumbnailSizePx(maxDimPx: Int): Int {
 // Thumbnail size of a mosaic tile. Shared with the thumbnail preloader through [ThumbnailPlan], so the
 // two always agree on which cached file a tile will ask for.
 private fun mosaicTileTargetPx(tileWidthPx: Int, rowHeightPx: Int): Int =
-    bucketThumbnailSizePx(maxOf(tileWidthPx, rowHeightPx)).coerceAtMost(512)
+    bucketThumbnailSizePx(maxOf(tileWidthPx, rowHeightPx)).coerceIn(384, 512)
 
 private fun buildMosaicEntries(
     groups: List<Map.Entry<String, List<MediaImage>>>,
