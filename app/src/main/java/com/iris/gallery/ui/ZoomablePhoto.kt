@@ -84,6 +84,8 @@ import com.iris.gallery.data.isGif
 import com.iris.gallery.data.isRaw
 import com.iris.gallery.data.isSvg
 import com.iris.gallery.data.livpJpegCacheFile
+import com.iris.gallery.decoder.AnimationGate
+import com.iris.gallery.decoder.AnimationGateKey
 import com.iris.gallery.decoder.MotionPhotoExtractor
 import com.iris.gallery.decoder.MotionVideo
 import kotlinx.coroutines.Dispatchers
@@ -374,6 +376,10 @@ internal fun ZoomablePhoto(
         "${image.dateModified}_${image.sizeBytes}_${image.width}x${image.height}_${image.orientation}_r$liveRevision"
     }
 
+    // Neighbouring pager pages are composed too; the gate keeps their animations paused.
+    val animationGate = remember(image.id) { AnimationGate(active) }
+    LaunchedEffect(animationGate, active) { animationGate.setOpen(active) }
+
     val imageRequest: ImageRequest = remember(image.id, displayUri, contentVersionKey) {
         val reqBuilder = ImageRequest.Builder(context).data(displayUri)
         if (image.isSvg) {
@@ -391,6 +397,7 @@ internal fun ZoomablePhoto(
                 .memoryCacheKey("viewer_${displayUri}_${contentVersionKey}_${targetSize}")
                 .diskCacheKey("viewer_${displayUri}_${contentVersionKey}_${targetSize}")
         }
+        reqBuilder.extras[AnimationGateKey] = animationGate
         reqBuilder.build()
     }
     val painter = rememberAsyncImagePainter(model = imageRequest)

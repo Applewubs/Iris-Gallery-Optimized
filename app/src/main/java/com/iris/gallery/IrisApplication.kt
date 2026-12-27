@@ -10,6 +10,7 @@ import coil3.decode.ExifOrientationStrategy
 import coil3.decode.StaticImageDecoder
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
+import com.iris.gallery.decoder.AnimationGateInterceptor
 import com.iris.gallery.decoder.AvifCoilDecoder
 import com.iris.gallery.decoder.RawCoilDecoder
 
@@ -28,6 +29,7 @@ class IrisApplication : Application(), SingletonImageLoader.Factory {
         return ImageLoader.Builder(context)
             .bitmapFactoryExifOrientationStrategy(ExifOrientationStrategy.RESPECT_ALL)
             .components {
+                add(AnimationGateInterceptor())
                 add(AvifCoilDecoder.Factory())
                 add(RawCoilDecoder.Factory())
                 add(coil3.svg.SvgDecoder.Factory())
