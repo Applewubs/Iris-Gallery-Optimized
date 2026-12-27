@@ -400,8 +400,14 @@ private fun loadThumbnail(context: Context, image: MediaImage, targetSizePx: Int
                             // The decoder scales into whatever bitmap it is given, so ask
                             // for the thumbnail size up front instead of a full-size buffer.
                             val scale = minOf(1f, targetSizePx.toFloat() / maxOf(info.width, info.height))
-                            val tw = (info.width * scale).toInt().coerceIn(1, info.width)
-                            val th = (info.height * scale).toInt().coerceIn(1, info.height)
+                            var tw = (info.width * scale).toInt().coerceIn(1, info.width)
+                            var th = (info.height * scale).toInt().coerceIn(1, info.height)
+                            // libavif can abort natively when scaling by exactly 3/4
+                            // (e.g. 288x512 -> 216x384), so shave one pixel off each side.
+                            if (tw * 4L == info.width * 3L && th * 4L == info.height * 3L) {
+                                tw -= 1
+                                th -= 1
+                            }
                             val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
                             if (org.aomedia.avif.android.AvifDecoder.decode(byteBuffer, bytes.size, bmp)) {
                                 bmp
