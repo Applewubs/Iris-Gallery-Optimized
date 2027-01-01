@@ -1,3 +1,16 @@
+> [!WARNING]
+> **Unofficial fork with AI-assisted changes**
+>
+> This is an unofficial fork of [Iris Gallery](https://github.com/MohamadOday/iris-gallery) by Mohamad Oday. It is not affiliated with or endorsed by the original author; please report problems with this fork [here](https://github.com/Applewubs/iris-gallery/issues), not upstream.
+>
+> **The changes in this branch were written with the help of an AI assistant (Claude, by Anthropic)** and tested on two Android devices. There are no automated tests. Read the code before trusting it.
+>
+> What differs from upstream:
+> - Animated images only play on the viewer page you are looking at.
+> - Smoother animated AVIF playback.
+> - Fix for a crash when generating some AVIF thumbnails.
+>
+> **Installing:** builds are signed with this fork's own key and use a separate package name, so they install alongside the official app and do not share its data. Downloads are in [this fork's releases](https://github.com/Applewubs/iris-gallery/releases); the links and badges below point to the official project.
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/icon.png" width="112" height="112" alt="Iris Gallery" style="border-radius: 24px;" />
 </p>
